@@ -11,3 +11,6 @@ local.properties
 captures/
 .externalNativeBuild/
 .cxx/
+
+# Kotlin incremental / IDE
+.kotlin/

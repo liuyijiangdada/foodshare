@@ -42,7 +42,7 @@
 | `settings.gradle.kts` | 工程名、插件管理 |
 | `gradle/libs.versions.toml` | 版本目录（推荐，便于锁定 BOM） |
 | `app/src/main/AndroidManifest.xml` | `INTERNET` 可不声明（MVP 无网络）；`FileProvider` 用于分享 `content://` URI；**相机**用 `CAMERA` 权限（`required=false` 的 camera feature 声明按需） |
-| `app/src/main/res/xml/file_paths.xml` | FileProvider 共享 `files/` 下分享用 JPEG |
+| `app/src/main/res/xml/file_paths.xml` | **Task 9** 创建 FileProvider 路径；**Task 10** 可按需追加 `files-path` 供分享读图 |
 | `com/caipin/CaipinApplication.kt` | `@HiltAndroidApplication` |
 | `com/caipin/MainActivity.kt` | `ComponentActivity` + `setContent` + 导航宿主 |
 | `com/caipin/ui/theme/Theme.kt`, `Type.kt`, `Color.kt` | Material3 主题 |
@@ -116,8 +116,11 @@ git commit -m "chore: bootstrap Android Compose project"
 ### Task 2: Room 实体、DAO、Database 与预置标签
 
 **Files:**
+- Modify: `app/build.gradle.kts`（**必须**：`room-runtime`、`room-ktx`、`room-compiler` 使用 **kapt** 或 **KSP** 二选一；与当前工程插件模板一致）
 - Create: `data/local/entity/DishEntity.kt`, `TagEntity.kt`, `DishTagEntity.kt`
 - Create: `data/local/dao/*.kt`, `CaipinDatabase.kt`
+
+- [ ] **Step 0:** 在 `app/build.gradle.kts`（及根 `build.gradle.kts` 若需）加入 **Room** 依赖与注解处理器；`sync` 后空项目应能 `compile`（尚无实体时可暂时跳过，但 **本 Task 提交前**须能通过编译）。若使用 **kotlinx.serialization**（Task 5），可仅在 Task 5 加插件；本 Task 不强制。
 
 **实体要点：**
 
@@ -138,7 +141,7 @@ Expected: SUCCESS
 - [ ] **Step 4:** Commit
 
 ```bash
-git add app/src/main/java/com/caipin/data/local/
+git add app/src/main/java/com/caipin/data/local/ app/build.gradle.kts
 git commit -m "feat: add Room schema and preset tags"
 ```
 
@@ -231,7 +234,7 @@ fun roundTrip_preservesFields() {
 
 - [ ] **Step 2:** Run 测试 FAIL
 
-- [ ] **Step 3:** 实现 `ShareCodec.encode` / `decode`（gzip + Base64 + JSON；使用 **kotlinx.serialization** 或 **Moshi**；在 `build.gradle.kts` 增加依赖）。
+- [ ] **Step 3:** 实现 `ShareCodec.encode` / `decode`（gzip + Base64 + JSON；使用 **kotlinx.serialization** 或 **Moshi**。若选 **kotlinx.serialization**，须在模块级应用 **Kotlin Serialization Gradle 插件** 并配置 `build.gradle.kts`，而非仅加 runtime 依赖。）
 
 - [ ] **Step 4:** 增加测试：`v = 9999` 应返回 `Failure`，不抛异常。
 
@@ -253,9 +256,9 @@ git commit -m "feat: add ShareCodec with round-trip tests"
 - Create: `di/DatabaseModule.kt`（`@Singleton` 提供 `CaipinDatabase`）
 - Modify: `CaipinApplication.kt`（`@HiltAndroidApplication`）
 - Modify: `AndroidManifest.xml`（`android:name=".CaipinApplication"`）
-- Modify: `app/build.gradle.kts`（Hilt 插件、kapt）
+- Modify: `app/build.gradle.kts`（Hilt 插件、kapt；**同时**加入 **Navigation Compose**、`io.coil-kt:coil-compose`、`androidx.hilt:hilt-navigation-compose`，避免 Task 8 才缺依赖编译失败）
 
-**说明：** 本 Task **仅**接入 Hilt、`DatabaseModule` 与 `Application`；`RepositoryModule` 放在 **Task 7**（与 `DishRepository` 同批提交），避免空绑定。
+**说明：** 本 Task **仅**接入 Hilt、`DatabaseModule` 与 `Application`；`RepositoryModule` 放在 **Task 7**（与 `DishRepository` 同批提交），避免空绑定。`ImageStorage`、`ShareCodec` 等无参单例可在 **Task 7** 用 `@Module` + `@Provides` 或 `@Inject` 构造器一并注册（实现期二选一，**须在 Task 7 前能编译通过**）。
 
 - [ ] **Step 1:** 按 [Hilt 官方文档](https://developer.android.com/training/dependency-injection/hilt-android) 接入；`MainActivity` 加 `@AndroidEntryPoint`；`DatabaseModule` 提供 `Room.databaseBuilder(...).build()`。
 
@@ -287,14 +290,14 @@ git commit -m "feat: add Hilt and DatabaseModule"
 - `exportSharePayload(dishId): Result<SharePayload>`：读图字节、组 payload
 - `importFromToken(token: String): Result<Long>`：`ShareCodec.decode` → 新 `Dish`、新图片文件、`resolveTags(names)`（对每个规范化名：查表 → 复用 id；否则 `insert` 用户标签）
 
-- [ ] **Step 1:** 实现 `DishRepository` + 错误类型密封类（解析失败、版本过高、IO）；`RepositoryModule` 提供绑定。
+- [ ] **Step 1:** 实现 `DishRepository` + 错误类型密封类（解析失败、版本过高、IO）；`RepositoryModule` 提供绑定；对 **`ImageStorage`**、**`ShareCodec`**（若需单例）在 `RepositoryModule` 或独立 `@Module` 中 `@Provides` / `@BindsInstance`，保证 `@Inject DishRepository` 可解析。
 
 - [ ] **Step 2:** `./gradlew :app:compileDebugKotlin` SUCCESS
 
 - [ ] **Step 3:** Commit
 
 ```bash
-git add app/src/main/java/com/caipin/data/repo/DishRepository.kt app/src/main/java/com/caipin/di/RepositoryModule.kt
+git add app/src/main/java/com/caipin/data/repo/DishRepository.kt app/src/main/java/com/caipin/di/RepositoryModule.kt app/src/main/java/com/caipin/di/
 git commit -m "feat: add DishRepository and RepositoryModule"
 ```
 
@@ -324,12 +327,14 @@ git commit -m "feat: dish list screen and navigation shell"
 ### Task 9: 新建/编辑页（含选图、拍照与标签）
 
 **Files:**
+- Create: `res/xml/file_paths.xml`（**本 Task 先加**：`cache-path` 与/或 `files-path`，供 **相机临时文件** 与后续 Task 10 **分享** 复用同一 `FileProvider`）
+- Modify: `AndroidManifest.xml`（`<provider android:name="androidx.core.content.FileProvider"`、`android:authorities="${applicationId}.fileprovider"`、`meta-data android:name="android.support.FILE_PROVIDER_PATHS"`）
 - Create: `ui/edit/DishEditScreen.kt`, `DishEditViewModel.kt`
 
 **行为：**
 
 - **相册：** `rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia())` 选单图（`PickVisualMedia.SingleMimeType("image/*")` 或默认单选）。
-- **相机（满足 spec §1.2「拍摄」）：** `rememberLauncherForActivityResult(ActivityResultContracts.TakePicture())`；目标 `Uri` 使用 **FileProvider** 暴露的 `cacheDir` 下临时 `content://`（与 Task 10 分享可共用同一 `authority`/`file_paths.xml`，或单独 `cache_paths`）；拍照成功后把该 `Uri` 交给 `ImageStorage` 读入并压缩保存（与相册路径一致）。
+- **相机（满足 spec §1.2「拍摄」）：** `rememberLauncherForActivityResult(ActivityResultContracts.TakePicture())`；目标 `Uri` 使用 **上列 FileProvider** 暴露的 `cacheDir` 下临时 `content://`；拍照成功后把该 `Uri` 交给 `ImageStorage` 读入并压缩保存（与相册路径一致）。**Task 10 不再新建 FileProvider**，仅在 `file_paths.xml` 中按需 **追加** `files-path`（若分享需读 `filesDir` 下照片）。
 - **权限：** `AndroidManifest` 声明 `android.permission.CAMERA`；运行时请求（`rememberLauncherForActivityResult(RequestPermission())`）在 **首次点「拍照」** 时触发；若用户拒绝，提示无法拍照但仍可选相册。
 - 保存时调用 `ImageStorage` + Repository。
 - 名称 **必填**（`TextField` 校验，保存按钮 disabled 或 Snackbar）。
@@ -341,17 +346,16 @@ git commit -m "feat: dish list screen and navigation shell"
 - [ ] **Step 2:** Commit
 
 ```bash
-git add app/src/main/java/com/caipin/ui/edit/ app/src/main/AndroidManifest.xml
+git add app/src/main/java/com/caipin/ui/edit/ app/src/main/res/xml/file_paths.xml app/src/main/AndroidManifest.xml
 git commit -m "feat: dish create/edit with gallery, camera, and tags"
 ```
 
 ---
 
-### Task 10: 分享与 FileProvider
+### Task 10: 分享与剪贴板（复用 FileProvider）
 
 **Files:**
-- Create: `res/xml/file_paths.xml`
-- Modify: `AndroidManifest.xml`（`<provider android:name="androidx.core.content.FileProvider"` …）
+- Modify: `res/xml/file_paths.xml`（若分享需读 `filesDir/photos/`，在此增加对应 `files-path` / `path`）
 - Modify: `DishEditViewModel` 或 `ShareHelper`：`Intent.ACTION_SEND`，`setType("image/jpeg")`，`putExtra(Intent.EXTRA_STREAM, uri)`，`putExtra(Intent.EXTRA_TEXT, token)`，`FLAG_GRANT_READ_URI_PERMISSION`；`Intent.createChooser`。
 
 **复制口令：** `ClipboardManager` 写入 token；Toast 或 Snackbar「已复制」。
@@ -361,7 +365,7 @@ git commit -m "feat: dish create/edit with gallery, camera, and tags"
 - [ ] **Step 2:** Commit
 
 ```bash
-git add app/src/main/res/xml/file_paths.xml app/src/main/AndroidManifest.xml app/src/main/java/com/caipin/ui/edit/
+git add app/src/main/res/xml/file_paths.xml app/src/main/java/com/caipin/ui/edit/
 git commit -m "feat: share JPEG and token via chooser and clipboard"
 ```
 
@@ -412,6 +416,7 @@ git commit -m "feat: delete dish and cleanup files"
 | 名称空 | 不可保存或提示 |
 | 分享后另一设备/同设备导入 | 新记录，标签与图一致 |
 | 版本过高 token（手工改 `v`） | 明确错误，不崩溃 |
+| 口令被截断/过长导致解析失败 | 与 spec §4.3 一致：**明确错误提示**（可与「解析失败」共用文案或区分） |
 | 删除菜品 | DB 与文件均无残留 |
 
 ---

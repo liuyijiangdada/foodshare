@@ -6,9 +6,16 @@
 
 **Architecture:** Compose + Navigation；ViewModel 持有 UI 状态；`DishRepository` 封装 Room 与本地图片生命周期；`ShareCodec` 纯 Kotlin 负责版本化 payload（JSON → gzip → Base64）与 round-trip；不引入后端与微信 SDK。
 
-**Tech Stack:** Kotlin、Jetpack Compose（Material3）、Navigation Compose、Room、Hilt、Kotlin Coroutines / Flow、Coil（列表/编辑区图片）、Activity Result API（Photo Picker）、JUnit4 + 本地 JVM 单测（ShareCodec、Tag 规范化）。
+**Tech Stack:** Kotlin、Jetpack Compose（Material3）、Navigation Compose、Room、Hilt、Kotlin Coroutines / Flow、Coil（列表/编辑区图片）、Activity Result API（Photo Picker + **相机拍照** `TakePicture`）、JUnit4 + 本地 JVM 单测（ShareCodec、Tag 规范化）。
 
-**Spec 对照：** `docs/superpowers/specs/2025-03-24-caipin-android-compose-design.md`
+**Spec 对照：** `docs/superpowers/specs/2025-03-24-caipin-android-compose-design.md`（§1.2「选择/拍摄」通过 **相册选图 + 相机拍照** 覆盖）。
+
+---
+
+## 前置条件
+
+- 仓库已 **`git init`** 且可提交（本仓库已满足）。
+- **每个 Task 的 Commit 步骤**：必须先 **`git add` 本 Task 新增/修改的文件**（或 `git add -A` 在确认无无关变更时使用），再 `git commit`；禁止在未暂存任何文件时执行裸 `git commit`。
 
 ---
 
@@ -34,7 +41,7 @@
 | `build.gradle.kts` | 插件版本 |
 | `settings.gradle.kts` | 工程名、插件管理 |
 | `gradle/libs.versions.toml` | 版本目录（推荐，便于锁定 BOM） |
-| `app/src/main/AndroidManifest.xml` | `INTERNET` 可不声明（MVP 无网络）；`FileProvider` 用于分享 `content://` URI |
+| `app/src/main/AndroidManifest.xml` | `INTERNET` 可不声明（MVP 无网络）；`FileProvider` 用于分享 `content://` URI；**相机**用 `CAMERA` 权限（`required=false` 的 camera feature 声明按需） |
 | `app/src/main/res/xml/file_paths.xml` | FileProvider 共享 `files/` 下分享用 JPEG |
 | `com/caipin/CaipinApplication.kt` | `@HiltAndroidApplication` |
 | `com/caipin/MainActivity.kt` | `ComponentActivity` + `setContent` + 导航宿主 |
@@ -131,8 +138,11 @@ Expected: SUCCESS
 - [ ] **Step 4:** Commit
 
 ```bash
+git add app/src/main/java/com/caipin/data/local/
 git commit -m "feat: add Room schema and preset tags"
 ```
+
+（路径以实际为准；**原则：本 Task 涉及文件全部 `git add` 后再 commit**。）
 
 ---
 
@@ -168,6 +178,7 @@ Expected: `TagNormalizerTest` PASS
 - [ ] **Step 5:** Commit
 
 ```bash
+git add app/src/main/java/com/caipin/data/tag/ app/src/test/java/com/caipin/TagNormalizerTest.kt
 git commit -m "feat: add TagNormalizer"
 ```
 
@@ -187,6 +198,7 @@ git commit -m "feat: add TagNormalizer"
 - [ ] **Step 3:** Commit
 
 ```bash
+git add app/src/main/java/com/caipin/data/image/ImageStorage.kt
 git commit -m "feat: add ImageStorage for JPEG copies"
 ```
 
@@ -228,53 +240,62 @@ fun roundTrip_preservesFields() {
 - [ ] **Step 6:** Commit
 
 ```bash
+git add app/src/main/java/com/caipin/data/share/ app/src/test/java/com/caipin/ShareCodecTest.kt app/src/test/resources/
+git add app/build.gradle.kts
 git commit -m "feat: add ShareCodec with round-trip tests"
 ```
 
 ---
 
-### Task 6: DishRepository
+### Task 6: Hilt 与 Application（先于 Repository，便于 `@Inject`）
 
 **Files:**
-- Create: `data/repo/DishRepository.kt`
-
-**方法（示意）：**
-
-- `observeDishes(): Flow<List<DishWithTags>>`（或简单 `List` + 手动组合）
-- `getDish(id): Flow` / suspend `getOnce`
-- `saveDish(...)`：新建或更新；写图；维护 `DishTag`
-- `deleteDish(id)`：删关联、删实体、删图片文件
-- `exportSharePayload(dishId): Result<SharePayload>`：读图字节、组 payload
-- `importFromToken(token: String): Result<Long>`：`ShareCodec.decode` → 新 `Dish`、新图片文件、`resolveTags(names)`（对每个规范化名：查表 → 复用 id；否则 `insert` 用户标签）
-
-- [ ] **Step 1:** 实现 Repository + 错误类型密封类（解析失败、版本过高、IO）。
-
-- [ ] **Step 2:** `./gradlew :app:compileDebugKotlin` SUCCESS
-
-- [ ] **Step 3:** Commit
-
-```bash
-git commit -m "feat: add DishRepository"
-```
-
----
-
-### Task 7: Hilt 与 Application
-
-**Files:**
-- Create: `di/DatabaseModule.kt`, `di/RepositoryModule.kt`
+- Create: `di/DatabaseModule.kt`（`@Singleton` 提供 `CaipinDatabase`）
 - Modify: `CaipinApplication.kt`（`@HiltAndroidApplication`）
 - Modify: `AndroidManifest.xml`（`android:name=".CaipinApplication"`）
 - Modify: `app/build.gradle.kts`（Hilt 插件、kapt）
 
-- [ ] **Step 1:** 按 Hilt 文档接入；`MainActivity` 加 `@AndroidEntryPoint`。
+**说明：** 本 Task **仅**接入 Hilt、`DatabaseModule` 与 `Application`；`RepositoryModule` 放在 **Task 7**（与 `DishRepository` 同批提交），避免空绑定。
+
+- [ ] **Step 1:** 按 [Hilt 官方文档](https://developer.android.com/training/dependency-injection/hilt-android) 接入；`MainActivity` 加 `@AndroidEntryPoint`；`DatabaseModule` 提供 `Room.databaseBuilder(...).build()`。
 
 - [ ] **Step 2:** `./gradlew :app:assembleDebug` SUCCESS
 
 - [ ] **Step 3:** Commit
 
 ```bash
-git commit -m "feat: wire Hilt for database and repository"
+git add app/src/main/java/com/caipin/di/DatabaseModule.kt app/src/main/java/com/caipin/CaipinApplication.kt app/src/main/AndroidManifest.xml app/build.gradle.kts build.gradle.kts
+git add app/src/main/java/com/caipin/MainActivity.kt
+git commit -m "feat: add Hilt and DatabaseModule"
+```
+
+---
+
+### Task 7: DishRepository
+
+**Files:**
+- Create: `data/repo/DishRepository.kt`
+- Create: `di/RepositoryModule.kt`（`@Binds` 或 `@Provides` 绑定 `DishRepository`）
+
+**公开 API（须与后续 UI 一致）：**
+
+- `observeDishes(): Flow<List<DishWithTags>>`（或等价类型；实现期定义 `DishWithTags` data class）
+- `observeAllTags(): Flow<List<TagEntity>>`（**编辑页 chips 依赖**；按 `name` 排序或 `id` 排序，实现期固定一种）
+- `getDish(id): Flow<...>` / suspend `getDishOnce`
+- `saveDish(...)`：新建或更新；写图；维护 `DishTag`
+- `deleteDish(id)`：删关联、删实体、删图片文件
+- `exportSharePayload(dishId): Result<SharePayload>`：读图字节、组 payload
+- `importFromToken(token: String): Result<Long>`：`ShareCodec.decode` → 新 `Dish`、新图片文件、`resolveTags(names)`（对每个规范化名：查表 → 复用 id；否则 `insert` 用户标签）
+
+- [ ] **Step 1:** 实现 `DishRepository` + 错误类型密封类（解析失败、版本过高、IO）；`RepositoryModule` 提供绑定。
+
+- [ ] **Step 2:** `./gradlew :app:compileDebugKotlin` SUCCESS
+
+- [ ] **Step 3:** Commit
+
+```bash
+git add app/src/main/java/com/caipin/data/repo/DishRepository.kt app/src/main/java/com/caipin/di/RepositoryModule.kt
+git commit -m "feat: add DishRepository and RepositoryModule"
 ```
 
 ---
@@ -294,29 +315,34 @@ git commit -m "feat: wire Hilt for database and repository"
 - [ ] **Step 3:** Commit
 
 ```bash
+git add app/src/main/java/com/caipin/ui/navigation/ app/src/main/java/com/caipin/ui/list/
 git commit -m "feat: dish list screen and navigation shell"
 ```
 
 ---
 
-### Task 9: 新建/编辑页（含选图与标签）
+### Task 9: 新建/编辑页（含选图、拍照与标签）
 
 **Files:**
 - Create: `ui/edit/DishEditScreen.kt`, `DishEditViewModel.kt`
 
 **行为：**
 
-- `rememberLauncherForActivityResult(PickVisualMedia())` 选单图；保存时调用 `ImageStorage` + Repository。
+- **相册：** `rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia())` 选单图（`PickVisualMedia.SingleMimeType("image/*")` 或默认单选）。
+- **相机（满足 spec §1.2「拍摄」）：** `rememberLauncherForActivityResult(ActivityResultContracts.TakePicture())`；目标 `Uri` 使用 **FileProvider** 暴露的 `cacheDir` 下临时 `content://`（与 Task 10 分享可共用同一 `authority`/`file_paths.xml`，或单独 `cache_paths`）；拍照成功后把该 `Uri` 交给 `ImageStorage` 读入并压缩保存（与相册路径一致）。
+- **权限：** `AndroidManifest` 声明 `android.permission.CAMERA`；运行时请求（`rememberLauncherForActivityResult(RequestPermission())`）在 **首次点「拍照」** 时触发；若用户拒绝，提示无法拍照但仍可选相册。
+- 保存时调用 `ImageStorage` + Repository。
 - 名称 **必填**（`TextField` 校验，保存按钮 disabled 或 Snackbar）。
 - 备注、地点可选。
-- 标签：展示预置 + 已有用户标签（Repository 提供 `observeAllTags()`）；多选 FilterChip；`AlertDialog` + `TextField` 添加新标签（插入 `TagEntity(isPreset=false)` 并选中）。
+- 标签：`collect` `observeAllTags()`；多选 FilterChip；`AlertDialog` + `TextField` 添加新标签（插入 `TagEntity(isPreset=false)` 并选中）。
 
-- [ ] **Step 1:** 编辑页可保存并在列表显示。
+- [ ] **Step 1:** 编辑页可保存并在列表显示；**相册与拍照**均可得到一张 JPEG。
 
 - [ ] **Step 2:** Commit
 
 ```bash
-git commit -m "feat: dish create/edit with photo and tags"
+git add app/src/main/java/com/caipin/ui/edit/ app/src/main/AndroidManifest.xml
+git commit -m "feat: dish create/edit with gallery, camera, and tags"
 ```
 
 ---
@@ -335,6 +361,7 @@ git commit -m "feat: dish create/edit with photo and tags"
 - [ ] **Step 2:** Commit
 
 ```bash
+git add app/src/main/res/xml/file_paths.xml app/src/main/AndroidManifest.xml app/src/main/java/com/caipin/ui/edit/
 git commit -m "feat: share JPEG and token via chooser and clipboard"
 ```
 
@@ -352,6 +379,7 @@ git commit -m "feat: share JPEG and token via chooser and clipboard"
 - [ ] **Step 2:** Commit
 
 ```bash
+git add app/src/main/java/com/caipin/ui/import/
 git commit -m "feat: import dish from clipboard token"
 ```
 
@@ -369,6 +397,7 @@ git commit -m "feat: import dish from clipboard token"
 - [ ] **Step 3:** Commit
 
 ```bash
+git add app/src/main/java/com/caipin/ui/list/
 git commit -m "feat: delete dish and cleanup files"
 ```
 
@@ -379,6 +408,7 @@ git commit -m "feat: delete dish and cleanup files"
 | 场景 | 预期 |
 |------|------|
 | 新建菜品，仅名称+图 | 可保存 |
+| 相册选图 / 相机拍照 | 均可保存为一张 JPEG |
 | 名称空 | 不可保存或提示 |
 | 分享后另一设备/同设备导入 | 新记录，标签与图一致 |
 | 版本过高 token（手工改 `v`） | 明确错误，不崩溃 |

@@ -42,10 +42,13 @@ fun CaipinNavHost() {
                     },
                 ),
         ) { entry ->
+            // Navigation 写入的是 arguments Bundle；SavedStateHandle.get<Long>("dishId") 常为 null
+            val dishIdFromRoute = entry.arguments?.getLong("dishId") ?: -1L
             val vm: DishEditViewModel =
                 viewModel(
                     viewModelStoreOwner = entry,
-                    factory = DishEditViewModel.factory(entry, app),
+                    key = "edit_dish_$dishIdFromRoute",
+                    factory = DishEditViewModel.factory(app, dishIdFromRoute),
                 )
             DishEditScreen(
                 viewModel = vm,

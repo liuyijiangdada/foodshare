@@ -1,10 +1,8 @@
 package com.caipin.ui.edit
 
 import android.net.Uri
-import androidx.lifecycle.AbstractSavedStateViewModelFactory
-import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
-import androidx.savedstate.SavedStateRegistryOwner
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.caipin.CaipinApplication
 import com.caipin.data.local.entity.TagEntity
@@ -15,11 +13,14 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+/**
+ * @param routeDishId 来自导航 `arguments` 里的 `dishId`（大于 0 为编辑已有，否则为新建）。
+ * 不要依赖 SavedStateHandle 取 Long：在 Navigation Compose 下常拿不到，会误判为新建。
+ */
 class DishEditViewModel(
-    savedStateHandle: SavedStateHandle,
+    private val routeDishId: Long,
     private val repository: DishRepository,
 ) : ViewModel() {
-    private val routeDishId: Long = savedStateHandle.get<Long>("dishId") ?: -1L
     val isNew: Boolean = routeDishId <= 0
 
     private val _uiState = MutableStateFlow(EditUiState())
@@ -132,18 +133,14 @@ class DishEditViewModel(
 
     companion object {
         fun factory(
-            owner: SavedStateRegistryOwner,
             app: CaipinApplication,
-        ): AbstractSavedStateViewModelFactory =
-            object : AbstractSavedStateViewModelFactory(owner, null) {
+            routeDishId: Long,
+        ): ViewModelProvider.Factory =
+            object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(
-                    key: String,
-                    modelClass: Class<T>,
-                    handle: SavedStateHandle,
-                ): T {
+                override fun <T : ViewModel> create(modelClass: Class<T>): T {
                     if (modelClass.isAssignableFrom(DishEditViewModel::class.java)) {
-                        return DishEditViewModel(handle, app.repository) as T
+                        return DishEditViewModel(routeDishId, app.repository) as T
                     }
                     throw IllegalArgumentException("Unknown ViewModel: ${modelClass.name}")
                 }

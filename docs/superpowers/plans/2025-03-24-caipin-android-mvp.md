@@ -14,7 +14,7 @@
 
 ## 前置条件
 
-- 仓库已 **`git init`** 且可提交（本仓库已满足）。
+- 仓库已 **`git init`** 且可提交；若克隆后尚未初始化，先执行 `git init` 再跟做各 Task 的 commit。
 - **每个 Task 的 Commit 步骤**：必须先 **`git add` 本 Task 新增/修改的文件**（或 `git add -A` 在确认无无关变更时使用），再 `git commit`；禁止在未暂存任何文件时执行裸 `git commit`。
 
 ---
@@ -125,7 +125,7 @@ git commit -m "chore: bootstrap Android Compose project"
 **实体要点：**
 
 - `DishEntity`：`id: Long`（`autoGenerate = true`）、`name`、`notes`、`place`、`photoRelativePath`（相对 `filesDir` 的子路径，避免存绝对路径）、`createdAt`、`updatedAt`（`Long` epoch ms）。
-- `TagEntity`：`id`、`name`（唯一索引）、`isPreset`。
+- `TagEntity`：`id`、`name`（唯一索引；**存规范化后的名称**，与 `TagNormalizer` 及 spec §4.4「按规范化名唯一匹配」一致；UI 展示同一字符串即可）、`isPreset`。
 - `DishTagEntity`：复合主键 `dishId` + `tagId`，或自增 id + 唯一约束（二选一，实现期选一种并贯穿 DAO）。
 
 - [ ] **Step 1:** 定义实体与 DAO：`insert/update/delete` 菜品；按 dishId 查标签；按规范化名查 Tag；`@Transaction` 插入菜品并绑定标签。
@@ -155,22 +155,24 @@ git commit -m "feat: add Room schema and preset tags"
 - Create: `data/tag/TagNormalizer.kt`
 - Create: `app/src/test/java/com/caipin/TagNormalizerTest.kt`
 
-- [ ] **Step 1:** 编写失败单测：输入 `" 川菜 "` → 期望规范化等于 `"川菜"` 经 `trim`+`lowercase` 规则与 spec 一致（spec：trim + 固定大小写策略；**本计划固定为** `trim` + `Locale.ROOT` lowercase）。
+**TDD 说明：** 须先添加 **可编译的空壳** `TagNormalizer`（方法体可 `TODO()` 或返回 `""`），否则 Gradle 会因「类不存在」在 **编译阶段** 失败，而不是「测试断言失败」。以下步骤中的 **FAIL** 指 **断言失败**（红测），不是 compile error。
+
+- [ ] **Step 1:** 添加空壳 `TagNormalizer.kt`；编写失败单测：`" 川菜 "` 与 `"川菜"` 规范化后 **相等**；拉丁字母验证大小写合并，例如 `assertEquals(TagNormalizer.normalize("hot"), TagNormalizer.normalize("HOT"))`。规则：**`trim` + `Locale.ROOT` lowercase**（与 spec 一致）。
 
 ```kotlin
 // TagNormalizerTest.kt — 示例断言
 @Test
 fun normalize_trimsAndLowercases() {
-    assertEquals("川菜", TagNormalizer.normalize(" 川菜 "))
-    assertEquals(TagNormalizer.normalize("川菜"), TagNormalizer.normalize("川菜"))
+    assertEquals(TagNormalizer.normalize("川菜"), TagNormalizer.normalize(" 川菜 "))
+    assertEquals(TagNormalizer.normalize("hot"), TagNormalizer.normalize(" HOT "))
 }
 ```
 
-- [ ] **Step 2:** Run（应 FAIL）
+- [ ] **Step 2:** Run（应 **断言** FAIL）
 
 Run: `./gradlew :app:testDebugUnitTest --tests "com.caipin.TagNormalizerTest"`
 
-Expected: FAIL（类不存在）
+Expected: 测试运行完成且 **至少一条断言失败**（若 compile error，先补空壳再重跑）
 
 - [ ] **Step 3:** 实现 `TagNormalizer.normalize(String): String`。
 
@@ -213,6 +215,8 @@ git commit -m "feat: add ImageStorage for JPEG copies"
 - Create: `data/share/SharePayload.kt`, `ShareCodec.kt`
 - Create: `app/src/test/java/com/caipin/ShareCodecTest.kt`
 
+**TDD 说明：** 同 Task 3——先添加 **`SharePayload` 数据类** 与 **`ShareCodec` 空壳**（`encode`/`decode` 可 `throw` 或返回占位），保证 **测试类可编译**，再跑测试得到 **断言失败**。
+
 - [ ] **Step 1:** 编写测试：构造极小 JPEG 字节数组（可从 `ClassLoader.getResource` 读 `test-image.jpg` 放在 `app/src/test/resources/`，或内联最小有效 JPEG 字节常量），`encode` → `decode`，断言字段全等、`imageJpeg` 字节相等。
 
 ```kotlin
@@ -232,7 +236,7 @@ fun roundTrip_preservesFields() {
 }
 ```
 
-- [ ] **Step 2:** Run 测试 FAIL
+- [ ] **Step 2:** Run 测试，期望 **断言** FAIL（非 compile error）
 
 - [ ] **Step 3:** 实现 `ShareCodec.encode` / `decode`（gzip + Base64 + JSON；使用 **kotlinx.serialization** 或 **Moshi**。若选 **kotlinx.serialization**，须在模块级应用 **Kotlin Serialization Gradle 插件** 并配置 `build.gradle.kts`，而非仅加 runtime 依赖。）
 
